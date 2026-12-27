@@ -206,3 +206,28 @@ struct SharedAndAccountsTests {
         #expect(CSVExport.text([expense]).contains("2026-12-01;\"Bar \"\"Sol\"\"; centro\";\"\";12,05;12,05;0,00"))
     }
 }
+
+struct SpokenExpenseTests {
+    private let categories = ExpenseCategory.defaults.map(\.name)
+
+    @Test(arguments: [("12 euros en Mercadona", 1200), ("12,50 € en ocio", 1250), ("doce con cincuenta en ocio", 1250),
+                      ("12 euros con 50", 1250), ("treinta y cinco euros", 3500), ("50 céntimos", 50), ("12 coma 5", 1250),
+                      ("un café 1,50", 150), ("un euro", 100), ("mil doscientos euros", 120_000), ("ciento veinte euros y 5 céntimos", 12_005),
+                      ("7 Eleven 3 euros", 300), ("12.", 1200), ("20 € y 30 céntimos", 2030)])
+    func readsAmount(text: String, cents: Int) { #expect(SpokenExpense(text, categories: categories)?.cents == cents) }
+
+    @Test(arguments: ["", "en Mercadona", "un café", "cero euros"])
+    func rejects(text: String) { #expect(SpokenExpense(text, categories: categories) == nil) }
+
+    @Test(arguments: [("12 euros en restaurante", "Restaurantes", nil, ""), ("12 euros en Mercadona", nil, "Supermercado", "Mercadona"),
+                      ("40 euros de gasolina", nil, "Transporte", "Gasolina"), ("30 euros en Casa Pepe", nil, nil, "Casa Pepe"),
+                      ("30 euros en casa", "Casa", nil, ""), ("15 euros en ocio en el Teatro Real", "Ocio", nil, "Teatro Real"),
+                      ("cena con amigos 20 euros", nil, "Restaurantes", "Cena con amigos"), ("60 euros en la compra", nil, "Supermercado", "Compra"),
+                      ("9 euros suscripción", "Suscripciones", nil, "")] as [(String, String?, String?, String)])
+    func readsConcept(text: String, category: String?, hint: String?, name: String) throws {
+        let spoken = try #require(SpokenExpense(text, categories: categories))
+        #expect(spoken.category == category)
+        #expect(spoken.name == name)
+        if category == nil { #expect(spoken.hint == hint) }
+    }
+}

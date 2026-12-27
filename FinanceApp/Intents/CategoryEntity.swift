@@ -8,7 +8,9 @@ struct CategoryEntity: AppEntity {
     let id: UUID
     let name: String
 
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", synonyms: (SpokenExpense.synonyms[name] ?? []).map { "\($0)" })
+    }
 }
 
 struct CategoryQuery: EntityStringQuery {
@@ -22,7 +24,11 @@ struct CategoryQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [CategoryEntity] {
-        try await all().filter { $0.name.localizedStandardContains(string) }
+        try await all().filter { category in
+            ([category.name] + (SpokenExpense.synonyms[category.name] ?? [])).contains {
+                $0.localizedStandardContains(string) || string.localizedStandardContains($0)
+            }
+        }
     }
 
     func suggestedEntities() async throws -> [CategoryEntity] { try await all() }

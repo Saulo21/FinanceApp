@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftData
 import SwiftUI
 
@@ -18,6 +19,14 @@ struct SettingsView: View {
                     Button("He cobrado hoy") { try? Store(context: context).startPeriod(); dismiss() }
                 } footer: {
                     Text("Empieza un mes nuevo con tu tope completo.")
+                }
+                Section {
+                    Label("«Oye Siri, nuevo ticket en Mis finanzas»", systemImage: "mic")
+                    ShortcutsLink()
+                } header: {
+                    Text("Siri")
+                } footer: {
+                    Text("Cuando te pregunte, dilo de una vez: «12 euros en Mercadona».")
                 }
                 if let export {
                     Section {

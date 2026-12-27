@@ -7,33 +7,49 @@ enum ExpenseIntentError: Error, CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource { "No he entendido el importe del gasto." }
 }
 
-/// Para Siri: pregunta lo que falte y confirma lo apuntado.
+/// Para Siri: entiende el gasto dicho de una vez y solo pregunta lo que falte.
 struct AddExpenseIntent: AppIntent {
     static let title: LocalizedStringResource = "Añadir gasto"
-    static let description = IntentDescription("Apunta un gasto con su importe y su categoría.")
+    static let description = IntentDescription("Apunta un gasto dicho con naturalidad, como «12 euros en Mercadona».")
 
-    @Parameter(title: "Importe", requestValueDialog: "¿Cuánto?")
-    var amount: Double
+    @Parameter(title: "Gasto", description: "Por ejemplo, «12 euros en Mercadona».")
+    var details: String?
 
-    @Parameter(title: "Categoría", requestValueDialog: "¿En qué categoría?")
-    var category: CategoryEntity
-
-    @Parameter(title: "Concepto")
-    var name: String?
+    @Parameter(title: "Categoría")
+    var category: CategoryEntity?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Añadir gasto de \(\.$amount) € en \(\.$category)") { \.$name }
+        Summary("Añadir gasto \(\.$details)") { \.$category }
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let cents = Money.cents(from: amount), cents > 0 else { throw ExpenseIntentError.invalidAmount }
         let store = Store.shared
-        let match = try store.categories().first { $0.id == category.id }
-        try store.add(cents: cents, name: name ?? "", category: match, source: .siri)
+        let categories = try store.categories()
+        let names = categories.map(\.name)
+
+        let question: IntentDialog = category == nil ? "¿Cuánto y en qué?" : "¿Cuánto?"
+        var text = details ?? ""
+        if text.isEmpty { text = try await $details.requestValue(question) }
+        var spoken = SpokenExpense(text, categories: names)
+        if spoken == nil {
+            text = try await $details.requestValue("No he entendido el importe. Dime, por ejemplo, 12 euros en Mercadona.")
+            spoken = SpokenExpense(text, categories: names)
+        }
+        guard let spoken else { throw ExpenseIntentError.invalidAmount }
+
+        var match = categories.first { $0.id == category?.id } ?? categories.first { $0.name == spoken.category }
+        if match == nil { match = try store.rememberedCategory(for: spoken.name) }
+        if match == nil { match = categories.first { $0.name == spoken.hint } }
+        if match == nil {
+            let answer = try await $category.requestValue("¿En qué categoría?")
+            match = categories.first { $0.id == answer.id }
+        }
+
+        try store.add(cents: spoken.cents, name: spoken.name, category: match, source: .siri)
         let remaining = try store.summary()?.remaining ?? 0
         let state = remaining >= 0 ? "Te quedan \(Money.short(remaining))." : "Te has pasado \(Money.short(-remaining))."
-        return .result(dialog: "Apuntado: \(Money.short(cents)) en \(category.name). \(state)")
+        return .result(dialog: "Apuntado: \(Money.short(spoken.cents)) en \(match?.name ?? "Sin categoría"). \(state)")
     }
 }
 
@@ -64,10 +80,16 @@ struct RegisterPaymentIntent: AppIntent {
 struct FinanceShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AddExpenseIntent(), phrases: [
-            "Añade un gasto en \(.applicationName)",
+            // Con "gasto", Siri puede creer que es un pago y ofrecer solo apps de banco.
+            "Nuevo ticket en \(.applicationName)",
+            "Apunta un ticket en \(.applicationName)",
+            "Anota en \(.applicationName)",
+            "Registra en \(.applicationName)",
             "Apunta un gasto en \(.applicationName)",
-            "Añade un gasto de \(\.$category) en \(.applicationName)",
+            "Añade un gasto en \(.applicationName)",
+            "Nuevo ticket de \(\.$category) en \(.applicationName)",
             "Apunta un gasto de \(\.$category) en \(.applicationName)",
+            "Añade un gasto de \(\.$category) en \(.applicationName)",
         ], shortTitle: "Añadir gasto", systemImageName: "plus.circle")
     }
 }
